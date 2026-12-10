@@ -2,16 +2,25 @@
 
 PORT = int(os.environ.get("PORT", 7860))
 
+def detect_engine(tex_code: str) -> str:
+    lower = tex_code.lower()
+    if "!tex program = xelatex" in lower:
+        return "xelatex"
+    if "!tex program = lualatex" in lower or "\\usepackage{fontspec}" in lower or "\\usepackage{unicode-math}" in lower:
+        return "lualatex"
+    return "pdflatex"
+
 class TexHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.end_headers()
-        self.wfile.write("Serveur BousanTeX Cloud actif !".encode("utf-8"))
+        self.wfile.write("Serveur BousanTeX Cloud (pdfLaTeX + LuaLaTeX + XeLaTeX) actif !".encode("utf-8"))
 
     def do_POST(self):
         length = int(self.headers.get('Content-Length', 0))
         tex_code = self.rfile.read(length).decode('utf-8', errors='replace')
+        engine = detect_engine(tex_code)
 
         with tempfile.TemporaryDirectory() as tmpdir:
             tex_path = os.path.join(tmpdir, "document.tex")
@@ -21,8 +30,8 @@ class TexHandler(http.server.BaseHTTPRequestHandler):
 
             for _ in range(2):
                 proc = subprocess.run(
-                    ["pdflatex", "-interaction=nonstopmode", "-halt-on-error", "document.tex"],
-                    cwd=tmpdir, capture_output=True, text=True, timeout=90
+                    [engine, "-interaction=nonstopmode", "-halt-on-error", "document.tex"],
+                    cwd=tmpdir, capture_output=True, text=True, timeout=120
                 )
                 if proc.returncode != 0:
                     break
@@ -36,7 +45,7 @@ class TexHandler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(pdf_bytes)
             else:
-                err_log = (proc.stdout + "\n" + proc.stderr).encode("utf-8", errors="replace")
+                err_log = f"[{engine}]\n{proc.stdout}\n{proc.stderr}".encode("utf-8", errors="replace")
                 self.send_response(400)
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
                 self.end_headers()
