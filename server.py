@@ -1,6 +1,8 @@
-﻿import http.server, socketserver, subprocess, tempfile, os
+import http.server, socketserver, subprocess, tempfile, os
 
 PORT = int(os.environ.get("PORT", 7860))
+SECRET_KEY = "BSN-TEX-2026-SNB-9841"
+MAX_BYTES = 20 * 1024 * 1024  # 5 Mo max par fichier .tex
 
 def detect_engine(tex_code: str) -> str:
     lower = tex_code.lower()
@@ -15,11 +17,21 @@ class TexHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.end_headers()
-        self.wfile.write("Serveur BousanTeX Cloud (pdfLaTeX + LuaLaTeX + XeLaTeX) actif !".encode("utf-8"))
+        self.wfile.write("Serveur BousanTeX Cloud (BOUSAN APPS) actif !".encode("utf-8"))
 
     def do_POST(self):
-        length = int(self.headers.get('Content-Length', 0))
-        tex_code = self.rfile.read(length).decode('utf-8', errors='replace')
+        if self.headers.get("X-Bousan-Key") != SECRET_KEY:
+            self.send_response(403)
+            self.end_headers()
+            return
+
+        length = int(self.headers.get("Content-Length", 0))
+        if length <= 0 or length > MAX_BYTES:
+            self.send_response(413)
+            self.end_headers()
+            return
+
+        tex_code = self.rfile.read(length).decode("utf-8", errors="replace")
         engine = detect_engine(tex_code)
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -31,7 +43,7 @@ class TexHandler(http.server.BaseHTTPRequestHandler):
             for _ in range(2):
                 proc = subprocess.run(
                     [engine, "-interaction=nonstopmode", "-halt-on-error", "document.tex"],
-                    cwd=tmpdir, capture_output=True, text=True, timeout=120
+                    cwd=tmpdir, capture_output=True, text=True, timeout=140
                 )
                 if proc.returncode != 0:
                     break
