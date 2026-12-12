@@ -5,6 +5,12 @@ SECRET_KEY = "BSN-TEX-2026-SNB-9841"
 MAX_BYTES = 25 * 1024 * 1024
 JOBS = {}
 
+def decode_smart(data: bytes) -> str:
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("latin-1")
+
 def detect_engine(tex_code: str) -> str:
     low = tex_code.lower()
     if "!tex program = lualatex" in low or "\\usepackage{fontspec}" in low or "\\usepackage{unicode-math}" in low:
@@ -25,10 +31,10 @@ def run_latex_job(job_id: str, raw_body: bytes):
                     if safe_name and not member.is_dir():
                         with open(os.path.join(tmpdir, safe_name), "wb") as out_f:
                             out_f.write(zf.read(member))
-            with open(tex_path, "r", encoding="utf-8", errors="replace") as f:
-                tex_code = f.read()
+            with open(tex_path, "rb") as f:
+                tex_code = decode_smart(f.read())
         else:
-            tex_code = raw_body.decode("utf-8", errors="replace")
+            tex_code = decode_smart(raw_body)
             with open(tex_path, "w", encoding="utf-8") as f:
                 f.write(tex_code)
 
@@ -38,7 +44,7 @@ def run_latex_job(job_id: str, raw_body: bytes):
         for _ in range(passes):
             proc = subprocess.run(
                 [engine, "-shell-escape", "-interaction=nonstopmode", "-halt-on-error", "document.tex"],
-                cwd=tmpdir, capture_output=True, text=True, timeout=600
+                cwd=tmpdir, capture_output=True, text=True, errors="replace", timeout=600
             )
             if proc.returncode != 0:
                 break
@@ -72,7 +78,7 @@ class TexHandler(http.server.BaseHTTPRequestHandler):
             self.send_response(200); self.send_header("Content-Type", "application/pdf"); self.send_header("Content-Length", str(len(pdf_bytes))); self.end_headers(); self.wfile.write(pdf_bytes)
         else:
             self.send_response(200); self.send_header("Content-Type", "text/plain; charset=utf-8"); self.end_headers()
-            self.wfile.write("Serveur BousanTeX Cloud Asynchrone (pdfLaTeX) actif !".encode("utf-8"))
+            self.wfile.write("Serveur BousanTeX Cloud Asynchrone (pdfLaTeX + UTF8/Latin1) actif !".encode("utf-8"))
 
     def do_POST(self):
         if self.headers.get("X-Bousan-Key") != SECRET_KEY:
