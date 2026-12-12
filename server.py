@@ -1,4 +1,4 @@
-﻿import http.server, socketserver, subprocess, tempfile, os, zipfile, io
+import http.server, socketserver, subprocess, tempfile, os, zipfile, io
 
 PORT = int(os.environ.get("PORT", 7860))
 SECRET_KEY = "BSN-TEX-2026-SNB-9841"
@@ -6,7 +6,7 @@ MAX_BYTES = 25 * 1024 * 1024
 
 def detect_engine(tex_code: str) -> str:
     low = tex_code.lower()
-    if "!tex program = xelatex" in low or "pstricks" in low or "pst-" in low or "\\rput" in low:
+    if "!tex program = xelatex" in low or ("pstricks" in low and "auto-pst-pdf" not in low):
         return "xelatex"
     if "!tex program = lualatex" in low or "\\usepackage{fontspec}" in low or "\\usepackage{unicode-math}" in low:
         return "lualatex"
