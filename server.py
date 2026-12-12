@@ -7,11 +7,9 @@ JOBS = {}
 
 def detect_engine(tex_code: str) -> str:
     low = tex_code.lower()
-    if "!tex program = pdflatex" in low or "pdftex=true" in low or "auto-pst-pdf" in low:
-        return "pdflatex"
     if "!tex program = lualatex" in low or "\\usepackage{fontspec}" in low or "\\usepackage{unicode-math}" in low:
         return "lualatex"
-    if "!tex program = xelatex" in low or "mlmodern" in low or "pstricks" in low:
+    if "!tex program = xelatex" in low:
         return "xelatex"
     return "pdflatex"
 
@@ -74,7 +72,7 @@ class TexHandler(http.server.BaseHTTPRequestHandler):
             self.send_response(200); self.send_header("Content-Type", "application/pdf"); self.send_header("Content-Length", str(len(pdf_bytes))); self.end_headers(); self.wfile.write(pdf_bytes)
         else:
             self.send_response(200); self.send_header("Content-Type", "text/plain; charset=utf-8"); self.end_headers()
-            self.wfile.write("Serveur BousanTeX Cloud Asynchrone actif !".encode("utf-8"))
+            self.wfile.write("Serveur BousanTeX Cloud Asynchrone (pdfLaTeX) actif !".encode("utf-8"))
 
     def do_POST(self):
         if self.headers.get("X-Bousan-Key") != SECRET_KEY:
