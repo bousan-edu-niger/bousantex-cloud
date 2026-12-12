@@ -4,6 +4,7 @@ PORT = int(os.environ.get("PORT", 7860))
 SECRET_KEY = "BSN-TEX-2026-SNB-9841"
 MAX_BYTES = 25 * 1024 * 1024
 JOBS = {}
+COLAB_STATE = {"url": ""}
 
 def decode_smart(data: bytes) -> str:
     try:
@@ -62,7 +63,10 @@ def run_latex_job(job_id: str, raw_body: bytes):
 
 class TexHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path.startswith("/status/"):
+        if self.path == "/get-colab-url":
+            payload = json.dumps({"url": COLAB_STATE["url"]}).encode("utf-8")
+            self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(payload)
+        elif self.path.startswith("/status/"):
             jid = self.path.split("/status/")[-1]
             job = JOBS.get(jid)
             if not job:
@@ -78,12 +82,17 @@ class TexHandler(http.server.BaseHTTPRequestHandler):
             self.send_response(200); self.send_header("Content-Type", "application/pdf"); self.send_header("Content-Length", str(len(pdf_bytes))); self.end_headers(); self.wfile.write(pdf_bytes)
         else:
             self.send_response(200); self.send_header("Content-Type", "text/plain; charset=utf-8"); self.end_headers()
-            self.wfile.write("Serveur BousanTeX Cloud Asynchrone (pdfLaTeX + UTF8/Latin1) actif !".encode("utf-8"))
+            self.wfile.write("Serveur BousanTeX Cloud Asynchrone actif !".encode("utf-8"))
 
     def do_POST(self):
         if self.headers.get("X-Bousan-Key") != SECRET_KEY:
             self.send_response(403); self.end_headers(); return
         length = int(self.headers.get("Content-Length", 0))
+        if self.path == "/set-colab-url":
+            data = json.loads(self.rfile.read(length).decode("utf-8"))
+            COLAB_STATE["url"] = data.get("url", "").strip().rstrip("/")
+            self.send_response(200); self.end_headers(); self.wfile.write(b"OK")
+            return
         if length <= 0 or length > MAX_BYTES:
             self.send_response(413); self.end_headers(); return
         raw_body = self.rfile.read(length)
