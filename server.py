@@ -55,15 +55,28 @@ def run_latex_job(job_id: str, raw_body: bytes):
         proc = subprocess.run(cmd, cwd=tmpdir, capture_output=True, text=True, errors="replace", timeout=600)
 
         if proc.returncode == 0:
-            has_bib = "\\addbibresource" in tex_code or "\\bibliography{" in tex_code
+            has_biber = "\\addbibresource" in tex_code
+            has_bibtex = "\\bibliography{" in tex_code
             has_idx = "\\makeindex" in tex_code
-            if has_bib and os.path.exists(os.path.join(tmpdir, "document.bcf")):
+
+            if has_biber and os.path.exists(os.path.join(tmpdir, "document.bcf")):
                 subprocess.run(["biber", "document"], cwd=tmpdir, capture_output=True, text=True, errors="replace", timeout=180)
+            elif has_bibtex and os.path.exists(os.path.join(tmpdir, "document.aux")):
+                subprocess.run(["bibtex", "document"], cwd=tmpdir, capture_output=True, text=True, errors="replace", timeout=180)
+
             if has_idx and os.path.exists(os.path.join(tmpdir, "document.idx")):
                 subprocess.run(["makeindex", "document.idx"], cwd=tmpdir, capture_output=True, text=True, errors="replace", timeout=120)
-            needs_second = has_bib or has_idx or ("\\tableofcontents" in tex_code) or ("\\ref{" in tex_code) or ("\\pageref{" in tex_code)
+
+            multi_pass_keys = (
+                "pgfornament", "remember picture", "lastpage", "fancyhdr",
+                "\\tableofcontents", "\\listoffigures", "\\listoftables",
+                "\\ref{", "\\pageref{", "\\eqref{", "\\cite{", "\\parencite{", "\\textcite{"
+            )
+            needs_second = has_biber or has_bibtex or has_idx or any(k in tex_code for k in multi_pass_keys)
             if needs_second:
                 proc = subprocess.run(cmd, cwd=tmpdir, capture_output=True, text=True, errors="replace", timeout=600)
+                if has_biber or has_bibtex:
+                    proc = subprocess.run(cmd, cwd=tmpdir, capture_output=True, text=True, errors="replace", timeout=600)
 
         if os.path.exists(pdf_path) and os.path.getsize(pdf_path) > 0:
             with open(pdf_path, "rb") as f:
@@ -97,7 +110,7 @@ class TexHandler(http.server.BaseHTTPRequestHandler):
             self.send_response(200); self.send_header("Content-Type", "application/pdf"); self.send_header("Content-Length", str(len(pdf_bytes))); self.end_headers(); self.wfile.write(pdf_bytes)
         else:
             self.send_response(200); self.send_header("Content-Type", "text/plain; charset=utf-8"); self.end_headers()
-            self.wfile.write("Serveur BousanTeX Cloud v2.0 (pdfLaTeX + Biber + MakeIndex + Zip) actif !".encode("utf-8"))
+            self.wfile.write("Serveur BousanTeX Cloud v2.2 (Multi-passes + Biber + BibTeX + MakeIndex) actif !".encode("utf-8"))
 
     def do_POST(self):
         if self.headers.get("X-Bousan-Key") != SECRET_KEY:
