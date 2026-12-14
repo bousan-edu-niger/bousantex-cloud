@@ -2,7 +2,7 @@
 
 PORT = int(os.environ.get("PORT", 7860))
 SECRET_KEY = "BSN-TEX-2026-SNB-9841"
-MAX_BYTES = 25 * 1024 * 1024
+MAX_BYTES = 50 * 1024 * 1024
 JOBS = {}
 COLAB_STATE = {"url": ""}
 
@@ -20,18 +20,29 @@ def detect_engine(tex_code: str) -> str:
         return "xelatex"
     return "pdflatex"
 
+def safe_extract_zip(raw_body: bytes, target_dir: str):
+    base_abs = os.path.abspath(target_dir)
+    with zipfile.ZipFile(io.BytesIO(raw_body), "r") as zf:
+        for member in zf.infolist():
+            if member.is_dir():
+                continue
+            rel = member.filename.replace("\\", "/").lstrip("/")
+            if not rel or ".." in rel.split("/"):
+                continue
+            dest = os.path.abspath(os.path.join(base_abs, rel))
+            if not dest.startswith(base_abs + os.sep):
+                continue
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with open(dest, "wb") as out_f:
+                out_f.write(zf.read(member))
+
 def run_latex_job(job_id: str, raw_body: bytes):
     tmpdir = tempfile.mkdtemp(prefix="bousan_")
     try:
         tex_path = os.path.join(tmpdir, "document.tex")
         pdf_path = os.path.join(tmpdir, "document.pdf")
         if raw_body[:4] == b"PK\x03\x04":
-            with zipfile.ZipFile(io.BytesIO(raw_body), "r") as zf:
-                for member in zf.infolist():
-                    safe_name = os.path.basename(member.filename)
-                    if safe_name and not member.is_dir():
-                        with open(os.path.join(tmpdir, safe_name), "wb") as out_f:
-                            out_f.write(zf.read(member))
+            safe_extract_zip(raw_body, tmpdir)
             with open(tex_path, "rb") as f:
                 tex_code = decode_smart(f.read())
         else:
@@ -40,15 +51,19 @@ def run_latex_job(job_id: str, raw_body: bytes):
                 f.write(tex_code)
 
         engine = detect_engine(tex_code)
-        passes = 2 if ("\\tableofcontents" in tex_code or "\\ref{" in tex_code or "\\pageref{" in tex_code) else 1
-        proc = None
-        for _ in range(passes):
-            proc = subprocess.run(
-                [engine, "-shell-escape", "-interaction=nonstopmode", "-halt-on-error", "document.tex"],
-                cwd=tmpdir, capture_output=True, text=True, errors="replace", timeout=600
-            )
-            if proc.returncode != 0:
-                break
+        cmd = [engine, "-shell-escape", "-file-line-error", "-interaction=nonstopmode", "-halt-on-error", "document.tex"]
+        proc = subprocess.run(cmd, cwd=tmpdir, capture_output=True, text=True, errors="replace", timeout=600)
+
+        if proc.returncode == 0:
+            has_bib = "\\addbibresource" in tex_code or "\\bibliography{" in tex_code
+            has_idx = "\\makeindex" in tex_code
+            if has_bib and os.path.exists(os.path.join(tmpdir, "document.bcf")):
+                subprocess.run(["biber", "document"], cwd=tmpdir, capture_output=True, text=True, errors="replace", timeout=180)
+            if has_idx and os.path.exists(os.path.join(tmpdir, "document.idx")):
+                subprocess.run(["makeindex", "document.idx"], cwd=tmpdir, capture_output=True, text=True, errors="replace", timeout=120)
+            needs_second = has_bib or has_idx or ("\\tableofcontents" in tex_code) or ("\\ref{" in tex_code) or ("\\pageref{" in tex_code)
+            if needs_second:
+                proc = subprocess.run(cmd, cwd=tmpdir, capture_output=True, text=True, errors="replace", timeout=600)
 
         if os.path.exists(pdf_path) and os.path.getsize(pdf_path) > 0:
             with open(pdf_path, "rb") as f:
@@ -82,7 +97,7 @@ class TexHandler(http.server.BaseHTTPRequestHandler):
             self.send_response(200); self.send_header("Content-Type", "application/pdf"); self.send_header("Content-Length", str(len(pdf_bytes))); self.end_headers(); self.wfile.write(pdf_bytes)
         else:
             self.send_response(200); self.send_header("Content-Type", "text/plain; charset=utf-8"); self.end_headers()
-            self.wfile.write("Serveur BousanTeX Cloud Asynchrone actif !".encode("utf-8"))
+            self.wfile.write("Serveur BousanTeX Cloud v2.0 (pdfLaTeX + Biber + MakeIndex + Zip) actif !".encode("utf-8"))
 
     def do_POST(self):
         if self.headers.get("X-Bousan-Key") != SECRET_KEY:
