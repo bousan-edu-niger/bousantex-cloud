@@ -1,4 +1,4 @@
-﻿import http.server, socketserver, subprocess, tempfile, os, zipfile, io, threading, uuid, json, shutil
+import http.server, socketserver, subprocess, tempfile, os, zipfile, io, threading, uuid, json, shutil
 
 PORT = int(os.environ.get("PORT", 7860))
 SECRET_KEY = "BSN-TEX-2026-SNB-9841"
